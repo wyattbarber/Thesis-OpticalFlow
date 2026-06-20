@@ -1,0 +1,17 @@
+reporting/**
+!reporting/**.tex
+!reporting/**.png
+**/__pycache__/**
+**/.vscode/**
+**/build/**
+opticalflow/eigen-3.4.0
+opticalflow/testdata/Dogs
+opticalflow/testdata/MidAir/**
+!opticalflow/testdata/MidAir/**.py
+!opticalflow/testdata/MidAir/**.ipynb
+opticalflow/testdata/MyData/**
+!opticalflow/testdata/MyData/**.py
+!opticalflow/testdata/MyData/**.ipynb
+opticalflow/testdata/ZhuDataset/**
+!opticalflow/testdata/ZhuDataset/**.py
+!opticalflow/testdata/ZhuDataset/**.ipynb

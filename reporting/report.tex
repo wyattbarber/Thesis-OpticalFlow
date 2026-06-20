@@ -1,0 +1,191 @@
+\documentclass{article}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage[a4paper, margin=1in]{geometry}
+\usepackage[style=ieee,backend=bibtex]{biblatex}
+\usepackage{setspace}
+\usepackage{hyperref}
+\usepackage{spreadtab}
+\usepackage{amsmath}
+
+\newfloat{eqn}{thp}{lop}
+
+\addbibresource{../paper/references.bib}
+
+\begin{document}
+
+\section{Distance Estimation Method}
+
+The optical flow to distance conversion is based on the procedure used by Zingg et al. \cite{zingg_mav_2010}.
+They used Lukas-Kanade optical flow which produces a sparse set of matched pixels that were tracked from one
+image in the sequence to the next. The initial points to track are found with a Shi-Tomasi corner detector.
+For each pair of points, Zingg uses two steps to estimate distance:
+\begin{enumerate}
+    \item Remove flow produced by rotation of the camera.
+    \item Estiamte distance based on the magnitude of the remaining flow.
+\end{enumerate}
+
+First rotation of the drone is compensated for, since optical flow due to rotation of the camera is invariate
+of the distance to an object so it provides no useful information. To do this, 
+changes in roll ($\Delta\Phi$), pitch ($\Delta\Theta$), and yaw ($\Delta\Psi$) angles between
+two frames are collected. Then the vectors $\bar{r_1}$ and $\bar{r_2}$ are created with two points
+matched by the Lukas-Kanade optical flow algorithm. The x and y axis of the vectors are the positions 
+of each pixel (with the origin in the center of the image) and the z axis coordinate for both is the
+cameras focal length in pixels.
+
+A rotation matrix is created from the change in orientation and used to rotate $\bar{r_2}$ to the position
+in camera coordinates it would be had the camera not rotated (equation \ref{eqn:derotate}).
+
+\begin{eqn}
+    \label{eqn:derotate}
+    \begin{equation}
+        \bar{{r_2}`} = 
+            \begin{bmatrix}
+            1 & 0 & 0\\
+            0 & cos(\Delta\Phi) & -sin(\Delta\Phi) \\
+            0 & sin(\Delta\Phi) & cos(\Delta\Phi) \\
+            \end{bmatrix} 
+            \begin{bmatrix}
+                cos(\Delta\Theta) & 0 & sin(\Delta\Theta)\\
+                0 & 1 & 0 \\
+                -sin(\Delta\Theta) & 0 & cos(\Delta\Theta) \\
+            \end{bmatrix} 
+            \begin{bmatrix}
+                cos(\Delta\Psi) & -sin(\Delta\Psi) & 0\\
+                sin(\Delta\Psi) & cos(\Delta\Psi) & 0 \\
+                0 & 0 & 1 \\
+            \end{bmatrix} 
+            \bar{r_2}
+    \end{equation}
+\end{eqn}
+
+Then the angle $\lambda$ between $\bar{r_1}$ and $\bar{{r_2}`}$ is found from the dot product of the two vectors.
+From this the optical flow $OF$ in $\frac{rad}{s}$ can be found by dividing $\lambda$ by the time elapsed 
+between the two frames.
+
+Zing et al. estimate the distance for a pair of matched pixels using equation \ref{eqn:dist}.
+The velocity used here is only the component in the forward direction, the cameras z axis.
+
+\begin{eqn}
+    \label{eqn:dist}
+    \begin{equation}
+        D = \frac{v * sin(\gamma)}{OF}
+    \end{equation}
+    Where $\gamma$ is the angle between the vector $[0, 0, 1]$
+    (outward ray from the images center) and $\bar{r_1}$.
+\end{eqn}
+
+
+\section{Modifications for Current Application}
+
+The method tested here is similar, however Farneback optical flow is used instead of Lukas-Kanade.
+This produces a dense measurement of the flow. This takes longer, but is preferable for a couple reasons:
+\begin{itemize}
+    \item Detection of good points to track doesn't guarantee that the selected points will be in the
+            region of interest for perching.
+    \item Man-made perches, like poles or powerlines, may not provide any corners to track.
+\end{itemize}
+Farneback optical flow produces a field of flow vectors in the images x and y coordinates. The $\bar{r_1}$ and 
+$\bar{r_2}$ vectors are calculated as the image coordinates of each pixel, and the coordinates 
+plus the flow vectors. The rest of the calculation is performed as previously described.
+
+
+\section{Initial Results}
+
+The modified depth estimation has been tested with one sample video from the Mid-Air dataset \cite{Fonder2019MidAir}.
+The velocity and pose ground truth data have been interpolated to the same sample rate as the video and depth frames.
+
+Figure \ref{fig:depth} shows a sample frame from the ground truth data, 
+and figure \ref{fig:depth_est} shows an example depth estimate from this process.
+
+The depth estimation process produces very large estimates in some locations,
+which cause the displayed image to appear as all 0 to these large singularities
+overshadowing other data in the image scaling. To ensure the image can be displayed with 
+useful data, values in the estimated image with a depth of over 500mm are set to \texttt{nan}.
+Pixels set to \texttt{nan} appear white in the displayed image.
+
+\begin{figure}[H]
+    \includegraphics[width=\textwidth]{ground_truth.png}
+    \caption{}
+    \label{fig:depth}
+\end{figure}
+
+\begin{figure}[H]
+    \includegraphics[width=\textwidth]{estimate_unfiltered.png}
+    \caption{}
+    \label{fig:depth_est}
+\end{figure}
+
+The estimate has a lot of error, but there's some correlation to the ground truth; the area in the upper left 
+by the y-axis "50" tick of figure \ref{fig:depth_est} seems to have some vague idea of the original shapes in
+figure \ref{fig:depth}. 
+
+One possible source of error is that the drone here is not only moving forward. In the paper by Zingg et al. the 
+drone was flying forward down a hallway, so the flow can be assumed to be primarily produced by velocity in the 
+cameras z axis. This dataset however has significant motion in the cameras x-y plane, which may be contributing
+error to the depth estimation. 
+
+To try to counteract this I added a filter that removes flow vector components that
+are not pointing away from the center of the frame (since forward velocity will cause
+stationary objects to diverge outward). The result of this method is shown in figure 
+\ref{fig:depth_est_filter}. It seems to smooth out some of the very large errors in the 
+estimate, but it intruduces new error regions along the diagonals of the image.
+
+\begin{figure}[H]
+    \includegraphics[width=\textwidth]{estimate_filtered.png}
+    \caption{}
+    \label{fig:depth_est_filter}
+\end{figure}
+
+Figure \ref{fig:errors} shows the median error of all frames in one test video, alongside the velocity in the cameras z axis,
+and the velocity magnitude in the cameras x-y plane. Without any filtering the depth estimation seems heavily biased towards
+underestimating the distance, adding the filter removes some of that bias.
+
+\begin{figure}[H]
+    \includegraphics[width=0.48\textwidth]{errors_normal_unfiltered.png}
+    \includegraphics[width=0.48\textwidth]{errors_normal_filtered.png}
+    \caption{Median errors without filtering optical flow vectors (left) and with filtering (right).}
+    \label{fig:errors}
+\end{figure}
+
+
+This application must also use the velocity tangential to the image plane, rather than only the z axis velocity, for 
+estimating distance. This is for two reasons:
+\begin{enumerate}
+    \item During perching the motion will not be concentrated in a single direction as in flying down a corridor, as the source of
+        motion is the position correction while perching.
+    \item Depth estimation from the z axis velocity is most accurate in the periphery of the frame, and suffers from instability near
+        the center. This would limit the possible camera positions and detectable perch locations.
+\end{enumerate}
+
+To estimate depth from the tangential velocity component, equation \ref{eqn:tan} is used, where $OF$ and $\gamma$ are
+calculated the same as in equation \ref{eqn:dist}. So far this estimation still has large error, as shown in figure \ref{fig:errors_tan}.
+
+Similar to the filtering of optical flow vectors previously described, an altenative filtering option was applied to the
+flow vectors in this estimation. Rather than keeping only the component poiting away from the center of the image, here
+the filtered flow is only the vector components that are pointing opposite the direction of the x-y plane velocity vector.
+This filtering method is not working well, the plots show that it increases the error of the depth estimation.
+
+\begin{eqn}
+    \label{eqn:tan}
+    \begin{equation}
+        D = \frac{v}{OF * cos(\gamma)}
+    \end{equation}
+    Where $\gamma$ is the angle between the vector $[0, 0, 1]$
+    (outward ray from the images center) and $\bar{r_1}$.
+\end{eqn}
+
+
+\begin{figure}[H]
+    \includegraphics[width=0.48\textwidth]{errors_tangential_unfiltered.png}
+    \includegraphics[width=0.48\textwidth]{errors_tangential_filtered.png}
+    \caption{Median errors when estimating depth from tangential velocity component,
+    without filtering optical flow vectors (left) and with filtering (right).}
+    \label{fig:errors_tan}
+\end{figure}
+
+
+\section{Reference Papers}
+\printbibliography[heading=none]
+
+\end{document}
